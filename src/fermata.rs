@@ -25,7 +25,9 @@ struct FermataInstant {
 
 impl FermataInstant {
     fn now() -> Self {
-        Self { inner: Instant::now() }
+        Self {
+            inner: Instant::now(),
+        }
     }
 
     fn elapsed(&self) -> Duration {
@@ -65,7 +67,10 @@ impl Fermata {
         if !self.active {
             return None;
         }
-        let duration = self.activated_at.map(|i| i.elapsed()).unwrap_or(Duration::ZERO);
+        let duration = self
+            .activated_at
+            .map(|i| i.elapsed())
+            .unwrap_or(Duration::ZERO);
         self.current_pause_duration_us = duration.as_micros() as u64;
         self.total_pause_duration_us += self.current_pause_duration_us;
         self.active = false;

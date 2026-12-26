@@ -17,7 +17,10 @@ impl PulseReceiver {
     }
 
     /// Try to receive with a timeout.
-    pub fn recv_timeout(&self, timeout: std::time::Duration) -> Result<TickEvent, RecvTimeoutError> {
+    pub fn recv_timeout(
+        &self,
+        timeout: std::time::Duration,
+    ) -> Result<TickEvent, RecvTimeoutError> {
         self.rx.recv_timeout(timeout)
     }
 

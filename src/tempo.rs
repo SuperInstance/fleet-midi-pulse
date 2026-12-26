@@ -67,9 +67,17 @@ impl TempoMap {
     }
 
     /// Add a tempo point. Points are kept sorted by tick.
-    pub fn add_point(&mut self, point: TempoPoint) {
+    /// Add a control point; the tempo moves along the curve between points.
+    /// A point at a tick that already has one replaces it. A tempo that is
+    /// not a positive number is not added, and `false` is returned.
+    pub fn add_point(&mut self, point: TempoPoint) -> bool {
+        if !(point.bpm.is_finite() && point.bpm > 0.0) {
+            return false;
+        }
+        self.points.retain(|p| p.tick != point.tick);
         self.points.push(point);
         self.points.sort_by_key(|p| p.tick);
+        true
     }
 
     /// Add an accelerando from `start_tick` to `end_tick`.
@@ -140,13 +148,13 @@ impl TempoMap {
 
     /// Compute the duration of a single tick at the given BPM and ticks-per-beat.
     pub fn tick_duration(bpm: f64, ticks_per_beat: u32) -> Duration {
-        if bpm <= 0.0 || ticks_per_beat == 0 {
+        if !(bpm.is_finite() && bpm > 0.0) || ticks_per_beat == 0 {
             return Duration::from_millis(10); // fallback
         }
         let beats_per_sec = bpm / 60.0;
         let ticks_per_sec = beats_per_sec * ticks_per_beat as f64;
         let micros = (1_000_000.0 / ticks_per_sec) as u64;
-        Duration::from_micros(micros)
+        Duration::from_micros(micros.max(1))
     }
 
     /// Get all tempo points.

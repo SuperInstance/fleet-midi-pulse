@@ -50,6 +50,17 @@ impl Default for Pulse {
 impl Pulse {
     /// Create a new pulse at the given BPM and ticks-per-beat.
     pub fn new(bpm: f64, ticks_per_beat: u32) -> Self {
+        // Values that cannot be used are replaced; `try_new` reports them.
+        let bpm = if bpm.is_nan() {
+            120.0
+        } else {
+            bpm.clamp(MIN_BPM, MAX_BPM)
+        };
+        let ticks_per_beat = if ticks_per_beat == 0 {
+            DEFAULT_TICKS_PER_BEAT
+        } else {
+            ticks_per_beat
+        };
         let interval = TempoMap::tick_duration(bpm, ticks_per_beat);
         Self {
             bpm,
@@ -66,6 +77,13 @@ impl Pulse {
     }
 
     /// Create a pulse with 120 BPM and default resolution.
+    /// Like `new`, but an unusable tempo or resolution is an error.
+    pub fn try_new(bpm: f64, ticks_per_beat: u32) -> Result<Self, PulseError> {
+        Self::validate_bpm(bpm)?;
+        Self::validate_ticks_per_beat(ticks_per_beat)?;
+        Ok(Self::new(bpm, ticks_per_beat))
+    }
+
     pub fn standard() -> Self {
         Self::default()
     }
@@ -156,7 +174,8 @@ impl Pulse {
         let bpm = self.tempo_map.bpm_at(self.tick);
         if (bpm - self.bpm).abs() > f64::EPSILON {
             self.bpm = bpm;
-            self.clock.set_interval(TempoMap::tick_duration(bpm, self.ticks_per_beat));
+            self.clock
+                .set_interval(TempoMap::tick_duration(bpm, self.ticks_per_beat));
         }
 
         Some(event)
@@ -164,7 +183,7 @@ impl Pulse {
 
     /// Advance N ticks, returning all events.
     pub fn advance_n(&mut self, n: u32) -> Vec<TickEvent> {
-        let mut events = Vec::with_capacity(n as usize);
+        let mut events = Vec::with_capacity(n.min(65_536) as usize);
         for _ in 0..n {
             if let Some(e) = self.advance() {
                 events.push(e);
@@ -197,7 +216,8 @@ impl Pulse {
         let bpm = Self::validate_bpm(bpm)?;
         self.bpm = bpm;
         self.tempo_map = TempoMap::constant(bpm);
-        self.clock.set_interval(TempoMap::tick_duration(bpm, self.ticks_per_beat));
+        self.clock
+            .set_interval(TempoMap::tick_duration(bpm, self.ticks_per_beat));
         Ok(())
     }
 
@@ -210,6 +230,8 @@ impl Pulse {
     pub fn set_ticks_per_beat(&mut self, ticks: u32) -> Result<(), PulseError> {
         let ticks = Self::validate_ticks_per_beat(ticks)?;
         self.ticks_per_beat = ticks;
+        self.clock
+            .set_interval(TempoMap::tick_duration(self.bpm, ticks));
         Ok(())
     }
 
@@ -285,19 +307,23 @@ impl Pulse {
 
     /// Get the swing-adjusted tick interval for the current beat position.
     pub fn swung_interval(&self, base_interval: Duration) -> Duration {
-        let tick_in_beat = (self.tick % self.ticks_per_beat as u64) as u32;
-        let (first, second) = self.swing.half_durations(self.ticks_per_beat);
-
-        if tick_in_beat < first {
-            // First half: normal
-            base_interval
-        } else if tick_in_beat == first {
-            // On the boundary: use second half duration
-            let ratio = second as f64 / self.ticks_per_beat as f64;
-            Duration::from_micros((base_interval.as_micros() as f64 * ratio * (self.ticks_per_beat as f64 / first as f64)) as u64)
-        } else {
-            base_interval
+        let n = self.ticks_per_beat;
+        let ratio = self.swing.config().ratio;
+        if n < 2 || !(ratio > 0.0 && ratio < 1.0) {
+            return base_interval;
         }
+        // The first half of the ticks shares `ratio` of the beat, the rest
+        // shares what is left, so the beat keeps its length.
+        let first = n / 2;
+        let tick_in_beat = (self.tick % n as u64) as u32;
+        let (share, ticks) = if tick_in_beat < first {
+            (ratio, first)
+        } else {
+            (1.0 - ratio, n - first)
+        };
+        let swung = base_interval.mul_f64(share * n as f64 / ticks as f64);
+        self.clock.replan(base_interval, swung);
+        swung
     }
 }
 
