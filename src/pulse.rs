@@ -321,7 +321,9 @@ impl Pulse {
         } else {
             (1.0 - ratio, n - first)
         };
-        base_interval.mul_f64(share * n as f64 / ticks as f64)
+        let swung = base_interval.mul_f64(share * n as f64 / ticks as f64);
+        self.clock.replan(base_interval, swung);
+        swung
     }
 }
 

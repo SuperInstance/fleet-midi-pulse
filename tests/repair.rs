@@ -60,3 +60,18 @@ fn a_point_at_the_same_tick_replaces_the_old_one() {
     m.add_point(TempoPoint::new(5, f64::NAN));
     assert_eq!(m.points().len(), 2);
 }
+
+#[test]
+fn drift_correction_does_not_undo_swing() {
+    let mut p = Pulse::new(120.0, 20); // 25 ms per tick
+    p.swing_mut().set_config(SwingConfig::new(2.0 / 3.0));
+    p.start().unwrap();
+    p.advance();
+    let base = p.next_tick_duration();
+    let swung = p.swung_interval(base);
+    assert!(swung > base);
+    std::thread::sleep(swung);
+    p.advance();
+    // Sleeping as told is not drift, so nothing is taken off the next tick.
+    assert!(p.next_tick_duration() >= Duration::from_micros(21_000));
+}

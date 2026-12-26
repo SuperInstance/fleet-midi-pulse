@@ -1,6 +1,7 @@
 //! Internal clock with drift correction.
 
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// Clock drift statistics.
@@ -14,6 +15,12 @@ pub struct DriftStats {
     pub avg_correction_us: i64,
 }
 
+const NOT_PLANNED: u64 = u64::MAX;
+
+fn nanos(d: Duration) -> u64 {
+    u64::try_from(d.as_nanos()).map_or(NOT_PLANNED - 1, |n| n.min(NOT_PLANNED - 1))
+}
+
 /// Internal clock with drift correction.
 #[derive(Debug)]
 pub struct Clock {
@@ -21,7 +28,8 @@ pub struct Clock {
     interval: Duration,
     /// Last tick time.
     last_tick: Option<Instant>,
-    planned: Option<Duration>,
+    /// Sleep last asked for, in nanoseconds; `NOT_PLANNED` if none.
+    planned_ns: AtomicU64,
     /// Accumulated error in microseconds.
     drift_us: i64,
     /// Total corrections applied.
@@ -38,7 +46,7 @@ impl Clock {
         Self {
             interval,
             last_tick: None,
-            planned: None,
+            planned_ns: AtomicU64::new(NOT_PLANNED),
             drift_us: 0,
             corrections: 0,
             correction_sum_us: 0,
@@ -88,8 +96,19 @@ impl Clock {
         }
 
         // The next measurement is against what was asked for here.
-        self.planned = Some(target);
+        *self.planned_ns.get_mut() = nanos(target);
         target
+    }
+
+    /// The caller was told to sleep `from` and will sleep `to` instead (swing),
+    /// so drift is measured against `to`.
+    pub(crate) fn replan(&self, from: Duration, to: Duration) {
+        let _ = self.planned_ns.compare_exchange(
+            nanos(from),
+            nanos(to),
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
     }
 
     /// Mark that a tick has occurred. Updates drift tracking.
@@ -97,7 +116,10 @@ impl Clock {
         let now = Instant::now();
         if let Some(last) = self.last_tick {
             let elapsed = now.duration_since(last);
-            let expected = self.planned.take().unwrap_or(self.interval);
+            let expected = match std::mem::replace(self.planned_ns.get_mut(), NOT_PLANNED) {
+                NOT_PLANNED => self.interval,
+                ns => Duration::from_nanos(ns),
+            };
             let diff = elapsed.as_micros() as i64 - expected.as_micros() as i64;
             self.drift_us += diff;
 
@@ -114,7 +136,7 @@ impl Clock {
     /// Reset the clock state.
     pub fn reset(&mut self) {
         self.last_tick = None;
-        self.planned = None;
+        *self.planned_ns.get_mut() = NOT_PLANNED;
         self.drift_us = 0;
         self.corrections = 0;
         self.correction_sum_us = 0;
