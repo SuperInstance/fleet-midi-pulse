@@ -9,7 +9,7 @@ Heartbeat-driven timing layer for the [fleet-midi](https://github.com/SuperInsta
 
 ## Architecture
 
-```
+```text
 ┌──────────────────────────────────────────────────────────────┐
 │                          lib.rs                              │
 │  Re-exports: Pulse, Clock, TickEvent, SwingConfig,           │
@@ -43,7 +43,7 @@ The crate separates **timing logic** from **musical semantics**. The `Pulse` str
 
 - **Tick-driven, not time-driven** — The pulse advances in discrete tick units. The clock layer converts ticks to wall-clock time with drift correction.
 - **Broadcast, not request-response** — Subscribers receive events via `mpsc` channels. Slow consumers naturally fall behind without blocking the pulse.
-- **Drift correction, not drift prevention** — OS scheduler jitter is measured, accumulated, and corrected on subsequent ticks. This converges on accurate timing over time.
+- **Drift correction, not drift prevention** — OS scheduler jitter is measured, accumulated, and corrected on subsequent ticks. A late tick shortens the next one. Drift over 10 ms is dropped instead of chased.
 - **Fermata resets the clock** — After a pause, the clock restarts from the resume point. No catch-up. This matches musical semantics — a fermata is a hold, not a delay.
 - **No unsafe** — The entire crate is safe Rust. Performance-critical paths use standard library primitives.
 - **Serde-friendly** — `TickEvent`, `SwingConfig`, `TempoPoint`, `TempoMap`, `DriftStats` all derive `Serialize`/`Deserialize` for persistence and IPC.
@@ -75,8 +75,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 5. Start the pulse
     pulse.start()?;
 
-    // 6. Advance ticks (in a real app, sleep between advances)
-    loop {
+    // 6. Advance ticks (one beat here), sleeping between them
+    for _ in 0..24 {
         let event = pulse.advance().unwrap();
         println!("tick {} beat {} bar {} phase {:.3}",
                  event.tick, event.beat, event.bar, event.phase);
@@ -84,12 +84,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let sleep_duration = pulse.next_tick_duration();
         std::thread::sleep(sleep_duration);
     }
+    assert!(rx.try_recv().is_ok());
+    Ok(())
 }
 ```
 
 ### With Multiple Subscribers
 
 ```rust
+use fleet_midi_pulse::Pulse;
+
+let mut pulse = Pulse::new(120.0, 24);
+pulse.start().unwrap();
 let drums = pulse.subscribe();
 let bass = pulse.subscribe();
 let synths = pulse.subscribe();
@@ -101,6 +107,10 @@ pulse.advance(); // broadcasts to all three
 ### With Fermata
 
 ```rust
+use fleet_midi_pulse::Pulse;
+
+let mut pulse = Pulse::new(120.0, 24);
+pulse.start().unwrap();
 pulse.pause();  // freeze — advance() returns None
 // ... hold for dramatic effect ...
 pulse.resume(); // clock restarts cleanly, no drift
@@ -132,7 +142,8 @@ pulse.resume(); // clock restarts cleanly, no drift
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `Pulse::new` | `fn new(bpm: f64, ticks_per_beat: u32) -> Self` | Create pulse |
+| `Pulse::new` | `fn new(bpm: f64, ticks_per_beat: u32) -> Self` | Create pulse; unusable values are clamped or replaced |
+| `Pulse::try_new` | same, returning `Result` | Unusable values are an error |
 | `Pulse::standard` | `fn standard() -> Self` | 120 BPM, default resolution |
 | `Pulse::start` | `fn start(&mut self) -> Result<(), PulseError>` | Begin ticking |
 | `Pulse::stop` | `fn stop(&mut self) -> Result<(), PulseError>` | Halt and reset |
@@ -161,7 +172,7 @@ pulse.resume(); // clock restarts cleanly, no drift
 | Function | Description |
 |----------|-------------|
 | `TempoMap::constant(bpm)` | Flat tempo |
-| `TempoMap::add_point(point)` | Insert control point |
+| `TempoMap::add_point(point)` | Insert a control point (replaces one at the same tick). Tempo moves along the curve between points; for a sudden change add the old tempo at `tick - 1` |
 | `TempoMap::accelerando(start, start_bpm, end, end_bpm)` | Speed up |
 | `TempoMap::ritardando(start, start_bpm, end, end_bpm)` | Slow down |
 | `TempoMap::bpm_at(tick)` | Interpolated BPM at tick |
@@ -194,7 +205,7 @@ pulse.resume(); // clock restarts cleanly, no drift
 
 ## Tick Lifecycle
 
-```
+```text
 Pulse::start() → tick 0
   ├─ advance() → TickEvent { tick: 0, beat: 0, bar: 0, phase: 0.0 }
   │              → broadcast → tick becomes 1
@@ -214,7 +225,7 @@ Each tick:
 
 ### Swing Timing
 
-```
+```text
 Straight:  |----|----|     equal halves (ratio 0.5)
 Swing:     |------|--|     first half stretched, second compressed (ratio 0.67)
 Ternary:   |--------||     ~2:1 ratio (ratio 0.667)
@@ -235,25 +246,23 @@ Three curve types:
 
 Run `Pulse` on a dedicated timing thread and send `TickEvent`s to the audio callback:
 
-```rust
-use std::sync::mpsc;
+```rust,no_run
+use fleet_midi_pulse::Pulse;
 
 let mut pulse = Pulse::new(120.0, 24);
 let rx = pulse.subscribe();
-pulse.start()?;
+pulse.start().unwrap();
 
 // Timing thread
-std::thread::spawn(move || {
-    loop {
-        if let Some(event) = pulse.advance() {
-            std::thread::sleep(pulse.next_tick_duration());
-        }
+std::thread::spawn(move || loop {
+    if pulse.advance().is_some() {
+        std::thread::sleep(pulse.next_tick_duration());
     }
 });
 
 // Audio callback (or sequencer thread)
 while let Ok(event) = rx.recv() {
-    sequencer.tick(event); // schedule MIDI notes
+    println!("tick {}", event.tick); // schedule MIDI notes here
 }
 ```
 
@@ -262,6 +271,8 @@ while let Ok(event) = rx.recv() {
 Export `TempoMap` as a tempo track:
 
 ```rust
+use fleet_midi_pulse::TempoMap;
+
 let mut tempo_map = TempoMap::constant(120.0);
 tempo_map.accelerando(0, 120.0, 960, 140.0);
 tempo_map.ritardando(960, 140.0, 1920, 100.0);
@@ -277,6 +288,10 @@ let export: Vec<(u64, f64)> = tempo_map.points().iter()
 Use fermata for expressive pauses:
 
 ```rust
+use fleet_midi_pulse::Pulse;
+
+let mut pulse = Pulse::new(120.0, 24);
+pulse.start().unwrap();
 // Player hits sustain pedal
 pulse.pause();
 
@@ -291,6 +306,9 @@ The `Fermata` tracks total pause duration, useful for set-list timing analytics.
 Use `SwingQuantizer` to align notes to a swung grid:
 
 ```rust
+use fleet_midi_pulse::{SwingConfig, SwingQuantizer};
+
+let raw_tick = 13;
 let quantizer = SwingQuantizer::new(SwingConfig::ternary());
 let grid_tick = quantizer.quantize_tick(raw_tick, 24);
 let on_grid = quantizer.is_on_grid(grid_tick, 24);
@@ -301,9 +319,12 @@ let on_grid = quantizer.is_on_grid(grid_tick, 24);
 `TickEvent` derives `Serialize`/`Deserialize`. Broadcast over WebSocket or MQTT:
 
 ```rust
+use fleet_midi_pulse::Pulse;
+
+let mut pulse = Pulse::new(120.0, 24);
+pulse.start().unwrap();
 let event = pulse.current_event();
-let bytes = bincode::serialize(&event)?;
-mqtt.publish("fleet/midi/tick", bytes)?;
+// Serialize `event` with the format of your choice and publish it.
 ```
 
 Subscribers on remote nodes deserialize and synchronize.
@@ -313,6 +334,10 @@ Subscribers on remote nodes deserialize and synchronize.
 Export `DriftStats` to verify timing accuracy:
 
 ```rust
+use fleet_midi_pulse::Pulse;
+
+let mut pulse = Pulse::new(120.0, 24);
+pulse.start().unwrap();
 let stats = pulse.clock_stats();
 println!("Corrections: {}, Avg correction: {} µs",
          stats.corrections, stats.avg_correction_us);
@@ -335,10 +360,21 @@ println!("Corrections: {}, Avg correction: {} µs",
 
 ---
 
+## Install
+
+```toml
+[dependencies]
+fleet-midi-pulse = "0.2"   # see crates.io
+```
+
+## Version history
+
+See [CHANGELOG.md](CHANGELOG.md).
+
 ## Testing
 
 ```bash
-cargo test   # 60+ unit tests across all modules
+cargo test
 cargo test pulse::tests::advance_increments_tick
 cargo test pulse::tests::tempo_ramp_updates_bpm
 cargo test pulse::tests::pause_and_resume

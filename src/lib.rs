@@ -5,6 +5,10 @@
 //! Provides BPM-aware tick generation with swing quantization, tempo ramps,
 //! fermata (pause/resume), and drift-corrected clock timing.
 
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;
+
 pub mod clock;
 pub mod event;
 pub mod fermata;
