@@ -16,12 +16,12 @@
 //! 8. Drift correction — internal clock stability
 
 use fleet_midi_pulse::clock::{Clock, DriftStats};
-use fleet_midi_pulse::event::{TickEvent, SwingConfig, DEFAULT_TICKS_PER_BEAT};
+use fleet_midi_pulse::event::{SwingConfig, TickEvent, DEFAULT_TICKS_PER_BEAT};
 use fleet_midi_pulse::fermata::Fermata;
 use fleet_midi_pulse::pulse::Pulse;
-use fleet_midi_pulse::swing::SwingQuantizer;
-use fleet_midi_pulse::tempo::{TempoMap, TempoPoint, TempoCurve};
 use fleet_midi_pulse::subscriber::SubscriberManager;
+use fleet_midi_pulse::swing::SwingQuantizer;
+use fleet_midi_pulse::tempo::{TempoCurve, TempoMap, TempoPoint};
 
 use std::time::Duration;
 
@@ -52,23 +52,39 @@ fn lesson_1_tempo_math() {
     // Tick duration at different BPMs
     for bpm in [60.0, 90.0, 120.0, 140.0, 180.0] {
         let dur = TempoMap::tick_duration(bpm, 24);
-        println!("  {:.0} BPM, 24 tpb: tick = {} µs ({:.2} ms)",
-            bpm, dur.as_micros(), dur.as_secs_f64() * 1000.0);
+        println!(
+            "  {:.0} BPM, 24 tpb: tick = {} µs ({:.2} ms)",
+            bpm,
+            dur.as_micros(),
+            dur.as_secs_f64() * 1000.0
+        );
     }
 
     // MIDI resolution: 24 ticks per beat (standard)
-    println!("\n  Standard MIDI resolution: {} ticks/beat", DEFAULT_TICKS_PER_BEAT);
+    println!(
+        "\n  Standard MIDI resolution: {} ticks/beat",
+        DEFAULT_TICKS_PER_BEAT
+    );
     let dur_120 = TempoMap::tick_duration(120.0, 24);
-    println!("  At 120 BPM: tick = {} µs ≈ {:.2} ms",
-        dur_120.as_micros(), dur_120.as_secs_f64() * 1000.0);
+    println!(
+        "  At 120 BPM: tick = {} µs ≈ {:.2} ms",
+        dur_120.as_micros(),
+        dur_120.as_secs_f64() * 1000.0
+    );
 
     // Higher resolution
     let dur_120_480 = TempoMap::tick_duration(120.0, 480);
-    println!("  At 120 BPM, 480 tpb: tick = {} µs", dur_120_480.as_micros());
+    println!(
+        "  At 120 BPM, 480 tpb: tick = {} µs",
+        dur_120_480.as_micros()
+    );
 
     // Edge cases
     let dur_zero = TempoMap::tick_duration(0.0, 24);
-    println!("\n  Edge case (0 BPM): fallback = {} ms", dur_zero.as_millis());
+    println!(
+        "\n  Edge case (0 BPM): fallback = {} ms",
+        dur_zero.as_millis()
+    );
 
     println!();
 }
@@ -77,10 +93,16 @@ fn lesson_1_tempo_math() {
 
 fn lesson_2_pulse_lifecycle() {
     println!("━━━ Lesson 2: Pulse Lifecycle ━━━\n");
-    println!("The Pulse drives timing through a lifecycle: start → advance → pause → resume → stop.\n");
+    println!(
+        "The Pulse drives timing through a lifecycle: start → advance → pause → resume → stop.\n"
+    );
 
     let mut pulse = Pulse::new(120.0, 24);
-    println!("  Created pulse: {} BPM, {} ticks/beat", pulse.bpm(), pulse.ticks_per_beat());
+    println!(
+        "  Created pulse: {} BPM, {} ticks/beat",
+        pulse.bpm(),
+        pulse.ticks_per_beat()
+    );
     println!("  State: {:?}", pulse.state());
 
     // Start
@@ -90,8 +112,10 @@ fn lesson_2_pulse_lifecycle() {
     // Advance a few ticks
     for _i in 0..5 {
         let event = pulse.advance().unwrap();
-        println!("  Tick {}: beat={}, bar={}, phase={:.2}",
-            event.tick, event.beat, event.bar, event.phase);
+        println!(
+            "  Tick {}: beat={}, bar={}, phase={:.2}",
+            event.tick, event.beat, event.bar, event.phase
+        );
     }
 
     // Pause
@@ -127,7 +151,10 @@ fn lesson_2_pulse_lifecycle() {
     pulse2.set_beats_per_bar(3);
     println!("  Set 3/4 time: {} beats/bar", pulse2.beats_per_bar());
     pulse2.set_beats_per_bar(0); // minimum is 1
-    println!("  Tried 0 beats/bar: got {} (minimum)", pulse2.beats_per_bar());
+    println!(
+        "  Tried 0 beats/bar: got {} (minimum)",
+        pulse2.beats_per_bar()
+    );
 
     println!();
 }
@@ -140,12 +167,16 @@ fn lesson_3_tick_events() {
 
     // Manual tick event
     let event = TickEvent::new(42, 1, 0, 0.5);
-    println!("  Manual event: tick={}, beat={}, bar={}, phase={}",
-        event.tick, event.beat, event.bar, event.phase);
+    println!(
+        "  Manual event: tick={}, beat={}, bar={}, phase={}",
+        event.tick, event.beat, event.bar, event.phase
+    );
 
     let zero = TickEvent::zero();
-    println!("  Zero event: tick={}, beat={}, bar={}, phase={}",
-        zero.tick, zero.beat, zero.bar, zero.phase);
+    println!(
+        "  Zero event: tick={}, beat={}, bar={}, phase={}",
+        zero.tick, zero.beat, zero.bar, zero.phase
+    );
 
     // Advance through a full bar at 120 BPM, 4/4 time, 24 tpb
     let mut pulse = Pulse::new(120.0, 24);
@@ -159,8 +190,10 @@ fn lesson_3_tick_events() {
     for _ in 0..96 {
         let e = pulse.advance().unwrap();
         if e.beat != last_beat || e.bar != last_bar {
-            println!("    tick {}: beat {}, bar {}, phase {:.2}",
-                e.tick, e.beat, e.bar, e.phase);
+            println!(
+                "    tick {}: beat {}, bar {}, phase {:.2}",
+                e.tick, e.beat, e.bar, e.phase
+            );
             last_beat = e.beat;
             last_bar = e.bar;
         }
@@ -180,8 +213,12 @@ fn lesson_3_tick_events() {
     let mut pulse3 = Pulse::new(120.0, 24);
     pulse3.start().unwrap();
     let events = pulse3.advance_n(10);
-    println!("\n  advance_n(10): {} events, ticks {}-{}",
-        events.len(), events[0].tick, events[9].tick);
+    println!(
+        "\n  advance_n(10): {} events, ticks {}-{}",
+        events.len(),
+        events[0].tick,
+        events[9].tick
+    );
 
     // current_event without advancing
     let mut pulse4 = Pulse::new(120.0, 24);
@@ -225,7 +262,10 @@ fn lesson_4_subscribers() {
 
     // Third subscriber joins late
     let rx3 = pulse.subscribe();
-    println!("\n  Third subscriber joined (total: {})", pulse.subscriber_count());
+    println!(
+        "\n  Third subscriber joined (total: {})",
+        pulse.subscriber_count()
+    );
     pulse.advance();
     // rx1 and rx2 have pending, rx3 gets the new one
     let _ = rx1.try_recv();
@@ -267,7 +307,11 @@ fn lesson_5_swing() {
     let straight = SwingQuantizer::straight();
     println!("  Straight (ratio=0.5):");
     for phase in [0.0, 0.25, 0.5, 0.75] {
-        println!("    phase {:.2} → {:.2}", phase, straight.quantize_phase(phase));
+        println!(
+            "    phase {:.2} → {:.2}",
+            phase,
+            straight.quantize_phase(phase)
+        );
     }
 
     // Light shuffle
@@ -276,7 +320,10 @@ fn lesson_5_swing() {
     for phase in [0.0, 0.25, 0.5, 0.75] {
         let swung = light.quantize_phase(phase);
         let shift = swung - phase;
-        println!("    phase {:.2} → {:.2} (shift: {:+.3})", phase, swung, shift);
+        println!(
+            "    phase {:.2} → {:.2} (shift: {:+.3})",
+            phase, swung, shift
+        );
     }
 
     // Heavy shuffle
@@ -291,7 +338,11 @@ fn lesson_5_swing() {
     let ternary = SwingQuantizer::new(SwingConfig::ternary());
     println!("\n  Ternary (ratio=2/3):");
     for phase in [0.0, 0.25, 0.5, 0.75] {
-        println!("    phase {:.2} → {:.2}", phase, ternary.quantize_phase(phase));
+        println!(
+            "    phase {:.2} → {:.2}",
+            phase,
+            ternary.quantize_phase(phase)
+        );
     }
 
     // Half durations
@@ -303,7 +354,10 @@ fn lesson_5_swing() {
         ("Ternary", SwingQuantizer::new(SwingConfig::ternary())),
     ] {
         let (first, second) = q.half_durations(24);
-        println!("    {}: first half = {} ticks, second = {} ticks", name, first, second);
+        println!(
+            "    {}: first half = {} ticks, second = {} ticks",
+            name, first, second
+        );
     }
 
     // Grid detection
@@ -317,7 +371,10 @@ fn lesson_5_swing() {
 
     // Tick quantization
     let quantized = heavy.quantize_tick(12, 24);
-    println!("\n  quantize_tick(12, 24) = {} (with heavy swing)", quantized);
+    println!(
+        "\n  quantize_tick(12, 24) = {} (with heavy swing)",
+        quantized
+    );
 
     // Validation
     let valid = SwingConfig::new(0.5);
@@ -411,7 +468,11 @@ fn lesson_7_fermata() {
     println!("Fermata tracks pause durations, useful for musical pauses and system holds.\n");
 
     let mut fermata = Fermata::new();
-    println!("  New fermata: active={}, has_paused={}", fermata.is_active(), fermata.has_paused());
+    println!(
+        "  New fermata: active={}, has_paused={}",
+        fermata.is_active(),
+        fermata.has_paused()
+    );
 
     // Activate
     assert!(fermata.activate());
@@ -424,12 +485,21 @@ fn lesson_7_fermata() {
     // Measure pause duration
     std::thread::sleep(Duration::from_millis(10));
     let current = fermata.current_duration();
-    println!("  Current duration: {:.2} ms (while active)", current.as_secs_f64() * 1000.0);
+    println!(
+        "  Current duration: {:.2} ms (while active)",
+        current.as_secs_f64() * 1000.0
+    );
 
     // Deactivate
     let pause_dur = fermata.deactivate().unwrap();
-    println!("\n  Deactivated: pause lasted {:.2} ms", pause_dur.as_secs_f64() * 1000.0);
-    println!("  Last pause: {:.2} ms", fermata.last_pause_duration().as_secs_f64() * 1000.0);
+    println!(
+        "\n  Deactivated: pause lasted {:.2} ms",
+        pause_dur.as_secs_f64() * 1000.0
+    );
+    println!(
+        "  Last pause: {:.2} ms",
+        fermata.last_pause_duration().as_secs_f64() * 1000.0
+    );
     println!("  Has paused: {}", fermata.has_paused());
 
     // Multiple pauses accumulate
@@ -439,8 +509,10 @@ fn lesson_7_fermata() {
     fermata.activate();
     std::thread::sleep(Duration::from_millis(5));
     fermata.deactivate();
-    println!("\n  After 3 pauses, total: {:.2} ms",
-        fermata.total_pause_duration().as_secs_f64() * 1000.0);
+    println!(
+        "\n  After 3 pauses, total: {:.2} ms",
+        fermata.total_pause_duration().as_secs_f64() * 1000.0
+    );
 
     // Fermata through Pulse
     let mut pulse = Pulse::new(120.0, 24);
@@ -449,7 +521,10 @@ fn lesson_7_fermata() {
     println!("\n  Pulse: tick {}", pulse.tick());
 
     pulse.pause();
-    println!("  Paused via fermata: active={}", pulse.fermata().is_active());
+    println!(
+        "  Paused via fermata: active={}",
+        pulse.fermata().is_active()
+    );
     assert!(pulse.advance().is_none());
 
     pulse.resume();
@@ -459,8 +534,11 @@ fn lesson_7_fermata() {
 
     // Reset
     fermata.reset();
-    println!("\n  Reset: active={}, has_paused={}, total=0",
-        fermata.is_active(), fermata.has_paused());
+    println!(
+        "\n  Reset: active={}, has_paused={}, total=0",
+        fermata.is_active(),
+        fermata.has_paused()
+    );
 
     println!();
 }
@@ -486,14 +564,22 @@ fn lesson_8_drift_correction() {
 
     // Next tick adjusts for drift
     let corrected = clock.next_tick_duration();
-    println!("  Corrected next tick: {} µs (was {} µs)",
-        corrected.as_micros(), clock.interval().as_micros());
-    println!("  Drift after correction: {} µs (reset)", clock.current_drift_us());
+    println!(
+        "  Corrected next tick: {} µs (was {} µs)",
+        corrected.as_micros(),
+        clock.interval().as_micros()
+    );
+    println!(
+        "  Drift after correction: {} µs (reset)",
+        clock.current_drift_us()
+    );
 
     // Drift stats
     let stats: DriftStats = clock.stats();
-    println!("\n  Stats: corrections={}, avg_correction={} µs",
-        stats.corrections, stats.avg_correction_us);
+    println!(
+        "\n  Stats: corrections={}, avg_correction={} µs",
+        stats.corrections, stats.avg_correction_us
+    );
 
     // Through Pulse
     let mut pulse = Pulse::new(120.0, 24);
@@ -501,7 +587,10 @@ fn lesson_8_drift_correction() {
 
     // Get drift stats from pulse
     let initial_stats = pulse.clock_stats();
-    println!("\n  Pulse clock stats: corrections={}", initial_stats.corrections);
+    println!(
+        "\n  Pulse clock stats: corrections={}",
+        initial_stats.corrections
+    );
 
     // Advance some ticks
     pulse.advance_n(5);
@@ -510,8 +599,11 @@ fn lesson_8_drift_correction() {
 
     // Reset clock
     clock.reset();
-    println!("\n  Clock reset: elapsed={:?}, drift={}",
-        clock.elapsed(), clock.current_drift_us());
+    println!(
+        "\n  Clock reset: elapsed={:?}, drift={}",
+        clock.elapsed(),
+        clock.current_drift_us()
+    );
 
     println!();
 }

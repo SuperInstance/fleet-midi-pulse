@@ -122,7 +122,9 @@ impl Clock {
             total_drift_us: self.drift_us,
             corrections: self.corrections,
             avg_correction_us: if self.corrections > 0 {
-                self.correction_sum_us.checked_div(self.corrections).unwrap_or(0) as i64
+                self.correction_sum_us
+                    .checked_div(self.corrections)
+                    .unwrap_or(0) as i64
             } else {
                 0
             },

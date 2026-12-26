@@ -156,7 +156,8 @@ impl Pulse {
         let bpm = self.tempo_map.bpm_at(self.tick);
         if (bpm - self.bpm).abs() > f64::EPSILON {
             self.bpm = bpm;
-            self.clock.set_interval(TempoMap::tick_duration(bpm, self.ticks_per_beat));
+            self.clock
+                .set_interval(TempoMap::tick_duration(bpm, self.ticks_per_beat));
         }
 
         Some(event)
@@ -197,7 +198,8 @@ impl Pulse {
         let bpm = Self::validate_bpm(bpm)?;
         self.bpm = bpm;
         self.tempo_map = TempoMap::constant(bpm);
-        self.clock.set_interval(TempoMap::tick_duration(bpm, self.ticks_per_beat));
+        self.clock
+            .set_interval(TempoMap::tick_duration(bpm, self.ticks_per_beat));
         Ok(())
     }
 
@@ -294,7 +296,11 @@ impl Pulse {
         } else if tick_in_beat == first {
             // On the boundary: use second half duration
             let ratio = second as f64 / self.ticks_per_beat as f64;
-            Duration::from_micros((base_interval.as_micros() as f64 * ratio * (self.ticks_per_beat as f64 / first as f64)) as u64)
+            Duration::from_micros(
+                (base_interval.as_micros() as f64
+                    * ratio
+                    * (self.ticks_per_beat as f64 / first as f64)) as u64,
+            )
         } else {
             base_interval
         }
